@@ -1,6 +1,7 @@
 import com.diffplug.gradle.spotless.SpotlessExtension
 import org.gradle.api.tasks.testing.logging.TestExceptionFormat
 import org.gradle.api.tasks.testing.logging.TestLogEvent
+import org.gradle.plugin.compatibility.compatibility
 import org.jetbrains.kotlin.gradle.dsl.JvmDefaultMode
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
@@ -44,10 +45,6 @@ dependencies {
     userdev(libs.userdev)
 }
 
-java {
-    withSourcesJar()
-}
-
 kotlin {
     jvmToolchain {
         languageVersion = JavaLanguageVersion.of(javaVersion)
@@ -59,7 +56,38 @@ kotlin {
     }
 }
 
+java {
+    withSourcesJar()
+}
+
+tasks.withType<Jar>().configureEach {
+    manifest {
+        attributes(
+            "Implementation-Version" to project.version
+        )
+    }
+}
+
+tasks.withType<ProcessResources>().configureEach {
+    filteringCharset = Charsets.UTF_8.name()
+}
+
+tasks.shadowJar {
+    archiveClassifier = ""
+    filesMatching("META-INF/*.kotlin_module") {
+        duplicatesStrategy = DuplicatesStrategy.INCLUDE
+    }
+    val prefix = "horizon.libs"
+    listOf(
+        "org.objectweb.asm",
+        "org.cadixdev",
+    ).forEach { pack ->
+        relocate(pack, "$prefix.$pack")
+    }
+}
+
 tasks.register("printVersion") {
+    description = "Prints the project's version"
     val ver = project.version
     doFirst {
         println(ver)
@@ -74,42 +102,25 @@ val copyUserdevForTests = tasks.register<Copy>("copyUserdevForTests") {
     rename { "userdev.jar" }
 }
 
-tasks.named("processTestResources") {
+tasks.processTestResources {
     dependsOn(copyUserdevForTests)
 }
 
 sourceSets {
+    main {
+        blossom.kotlinSources {
+            property("jst_version", providers.gradleProperty("jstVersion"))
+        }
+    }
     test {
-        resources { srcDir(generatedTestSources) }
+        resources.srcDir(generatedTestSources)
     }
 }
 
-tasks.withType<Jar>().configureEach {
-    manifest {
-        attributes(
-            "Implementation-Version" to project.version
-        )
-    }
-}
-
-tasks.shadowJar {
-    archiveClassifier.set(null as String?)
-    val prefix = "horizon.libs"
-    listOf(
-        "org.objectweb.asm",
-        "org.cadixdev",
-    ).forEach { pack ->
-        relocate(pack, "$prefix.$pack")
-    }
-}
-
-tasks.withType<ProcessResources>().configureEach {
-    filteringCharset = Charsets.UTF_8.name()
-}
-
-sourceSets.all {
-    blossom.kotlinSources {
-        property("jst_version", providers.gradleProperty("jstVersion"))
+configurations.shadowRuntimeElements {
+    attributes {
+        attribute(TargetJvmVersion.TARGET_JVM_VERSION_ATTRIBUTE, javaVersion)
+        attribute(GradlePluginApiVersion.GRADLE_PLUGIN_API_VERSION_ATTRIBUTE, named("9.4.0"))
     }
 }
 
@@ -134,7 +145,7 @@ testing {
     }
 }
 
-extensions.configure<SpotlessExtension> {
+spotless {
     val overrides = mapOf(
         "ktlint_standard_no-wildcard-imports" to "disabled",
         "ktlint_standard_filename" to "disabled",
@@ -152,26 +163,6 @@ extensions.configure<SpotlessExtension> {
     }
 }
 
-tasks.register("format") {
-    group = "formatting"
-    description = "Formats source code according to project style"
-    dependsOn(tasks.named("spotlessApply"))
-}
-
-configurations.all {
-    if (name == "compileOnly") {
-        return@all
-    }
-    dependencies.remove(project.dependencies.gradleApi())
-}
-
-configurations.shadowRuntimeElements {
-    attributes {
-        attribute(TargetJvmVersion.TARGET_JVM_VERSION_ATTRIBUTE, javaVersion)
-        attribute(GradlePluginApiVersion.GRADLE_PLUGIN_API_VERSION_ATTRIBUTE, named("9.4.0"))
-    }
-}
-
 gradlePlugin {
     plugins.register("horizon") {
         id = "io.canvasmc.horizon"
@@ -181,10 +172,57 @@ gradlePlugin {
         vcsUrl.set("https://github.com/CraftCanvasMC/Horizon")
         implementationClass = "io.canvasmc.horizon.Horizon"
         description = "Gradle plugin for developing plugins using the Horizon framework, allowing for MIXIN and AT usage"
+        compatibility {
+            features {
+                configurationCache = true
+                isolatedProjects = true
+            }
+        }
     }
 }
 
 publishing {
+    publications {
+        withType<MavenPublication>().configureEach {
+            pom {
+                val repoPath = "CraftCanvasMC/Horizon"
+                val repoUrl = "https://github.com/$repoPath"
+
+                name.set("horizon")
+                description.set("Gradle plugin for the CanvasMC Horizon project")
+                url.set(repoUrl)
+                inceptionYear.set("2025")
+
+                licenses {
+                    license {
+                        name.set("MIT")
+                        url.set("$repoUrl/blob/HEAD/LICENSE")
+                        distribution.set("repo")
+                    }
+                }
+
+                issueManagement {
+                    system.set("GitHub")
+                    url.set("$repoUrl/issues")
+                }
+
+                developers {
+                    developer {
+                        id.set("CanvasMC")
+                        name.set("Canvas")
+                        url.set("https://github.com/CraftCanvasMC")
+                    }
+                }
+
+                scm {
+                    url.set(repoUrl)
+                    connection.set("scm:git:$repoUrl.git")
+                    developerConnection.set("scm:git:git@github.com:$repoPath.git")
+                }
+            }
+        }
+    }
+
     repositories {
         maven("https://maven.canvasmc.io/snapshots") {
             name = "canvasSnapshots"
@@ -200,49 +238,5 @@ publishing {
                 password = providers.environmentVariable("PUBLISH_TOKEN").orNull
             }
         }
-    }
-    publications {
-        withType(MavenPublication::class).configureEach {
-            pom {
-                pomConfig()
-            }
-        }
-    }
-}
-
-fun MavenPom.pomConfig() {
-    val repoPath = "CraftCanvasMC/Horizon"
-    val repoUrl = "https://github.com/$repoPath"
-
-    name.set("horizon")
-    description.set("Gradle plugin for the CanvasMC Horizon project")
-    url.set(repoUrl)
-    inceptionYear.set("2025")
-
-    licenses {
-        license {
-            name.set("MIT")
-            url.set("$repoUrl/blob/HEAD/LICENSE")
-            distribution.set("repo")
-        }
-    }
-
-    issueManagement {
-        system.set("GitHub")
-        url.set("$repoUrl/issues")
-    }
-
-    developers {
-        developer {
-            id.set("CanvasMC")
-            name.set("Canvas")
-            url.set("https://github.com/CraftCanvasMC")
-        }
-    }
-
-    scm {
-        url.set(repoUrl)
-        connection.set("scm:git:$repoUrl.git")
-        developerConnection.set("scm:git:git@github.com:$repoPath.git")
     }
 }

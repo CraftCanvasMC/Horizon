@@ -16,7 +16,6 @@ import net.minecraft.server.packs.repository.PackSource;
 import net.minecraft.server.packs.repository.RepositorySource;
 import net.minecraft.world.level.validation.ContentValidationException;
 import net.minecraft.world.level.validation.DirectoryValidator;
-import net.minecraft.world.level.validation.ForbiddenSymlinkInfo;
 import org.jspecify.annotations.NonNull;
 import org.jspecify.annotations.Nullable;
 
@@ -28,8 +27,6 @@ import java.nio.file.LinkOption;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.nio.file.attribute.BasicFileAttributes;
-import java.util.ArrayList;
-import java.util.List;
 import java.util.Optional;
 import java.util.function.BiConsumer;
 import java.util.function.Consumer;
@@ -76,18 +73,16 @@ public record HorizonRepositorySource(DirectoryValidator validator) implements R
             }
             Path path = plugin.file().ioFile().toPath().toAbsolutePath();
             try {
-                List<ForbiddenSymlinkInfo> list = new ArrayList<>();
-                Pack.ResourcesSupplier resourcesSupplier = pluginPackDetector.detectPackResources(path, list);
-                if (!list.isEmpty()) {
-                    LOGGER.warn("Ignoring potential pack entry: {}", ContentValidationException.getMessage(path, list));
-                }
-                else if (resourcesSupplier != null) {
+                Pack.ResourcesSupplier resourcesSupplier = pluginPackDetector.detectPackResources(path);
+                if (resourcesSupplier != null) {
                     LOGGER.debug("Loading injected datapack entry: {}", path.getFileName());
                     output.accept(path, resourcesSupplier);
                 }
                 else {
                     LOGGER.debug("Found non-pack entry '{}', ignoring", path);
                 }
+            } catch (ContentValidationException e) {
+                LOGGER.warn("Ignoring potential pack entry: {}", e.getMessage());
             } catch (IOException var10) {
                 LOGGER.warn("Failed to read properties of '{}', ignoring", path, var10);
             }
@@ -116,7 +111,7 @@ public record HorizonRepositorySource(DirectoryValidator validator) implements R
         }
 
         @Override
-        public Pack.@Nullable ResourcesSupplier detectPackResources(@NonNull Path path, @NonNull List<ForbiddenSymlinkInfo> forbiddenSymlinkInfos) throws IOException {
+        public Pack.@Nullable ResourcesSupplier detectPackResources(@NonNull Path path) throws IOException, ContentValidationException {
 
             BasicFileAttributes fileAttributes;
             try {
@@ -125,13 +120,9 @@ public record HorizonRepositorySource(DirectoryValidator validator) implements R
                 return null;
             }
 
-            if (fileAttributes.isSymbolicLink()) {
-                HorizonRepositorySource.this.validator.validateSymlink(path, forbiddenSymlinkInfos);
-                if (!forbiddenSymlinkInfos.isEmpty()) {
-                    return null;
-                }
-
-                path = Files.readSymbolicLink(path);
+            Path target = HorizonRepositorySource.this.validator.validateAndResolveLink(path, fileAttributes);
+            if (target != null) {
+                path = target;
                 fileAttributes = Files.readAttributes(path, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS);
             }
 

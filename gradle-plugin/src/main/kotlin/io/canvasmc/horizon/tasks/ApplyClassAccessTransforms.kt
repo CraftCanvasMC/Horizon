@@ -38,6 +38,7 @@ import org.cadixdev.bombe.asm.jar.ClassProvider
 import org.cadixdev.bombe.jar.JarClassEntry
 import org.cadixdev.bombe.jar.JarEntryTransformer
 import org.cadixdev.bombe.type.signature.MethodSignature
+import org.gradle.api.GradleException
 import org.gradle.api.file.RegularFileProperty
 import org.gradle.api.provider.ListProperty
 import org.gradle.api.provider.Property
@@ -55,6 +56,7 @@ import org.objectweb.asm.FieldVisitor
 import org.objectweb.asm.MethodVisitor
 import org.objectweb.asm.Opcodes
 import java.nio.file.Path
+import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
 import kotlin.io.path.*
 import kotlin.system.measureNanoTime
@@ -63,12 +65,14 @@ fun applyAccessTransform(
     inputJarPath: Path,
     outputJarPath: Path,
     atFilePath: Path,
+    logFilePath: Path,
+    validate: Boolean,
     jvmArgs: List<String> = listOf("-Xmx1G"),
     workerExecutor: WorkerExecutor,
     launcher: JavaLauncher
 ): WorkQueue {
-    ensureParentExists(outputJarPath)
-    ensureDeleted(outputJarPath)
+    ensureParentExists(outputJarPath, logFilePath)
+    ensureDeleted(outputJarPath, logFilePath)
 
     val queue = workerExecutor.processIsolation {
         forkOptions.jvmArgs(jvmArgs)
@@ -79,6 +83,8 @@ fun applyAccessTransform(
         inputJar.set(inputJarPath)
         atFile.set(atFilePath)
         outputJar.set(outputJarPath)
+        logFile.set(logFilePath)
+        validateATs.set(validate)
     }
 
     return queue
@@ -96,6 +102,9 @@ abstract class ApplyClassAccessTransforms : JavaLauncherTask() {
 
     @get:OutputFile
     abstract val outputJar: RegularFileProperty
+
+    @get:Input
+    abstract val validateATs: Property<Boolean>
 
     @get:Internal
     abstract val jvmargs: ListProperty<String>
@@ -121,10 +130,12 @@ abstract class ApplyClassAccessTransforms : JavaLauncherTask() {
                     inputJarPath = inputJar.path,
                     outputJarPath = outputJar.path,
                     atFilePath = atFile.path,
+                    logFilePath = temporaryDir.resolve("log.txt").toPath(),
+                    validate = validateATs.get(),
                     jvmArgs = jvmargs.get(),
                     workerExecutor = workerExecutor,
                     launcher = launcher.get()
-                )
+                ).await()
             }
             timeSpent.set(generatedIn)
             println("Done in ${formatNs(timeSpent.get())}!")
@@ -136,6 +147,9 @@ abstract class ApplyClassAccessTransforms : JavaLauncherTask() {
     abstract class AtlasAction : WorkAction<AtlasParameters> {
         override fun execute() {
             val at = AccessTransformFormats.FML.read(parameters.atFile.path)
+            // snapshot before visiting
+            val expected = at.targets()
+            val seen = ConcurrentHashMap.newKeySet<AtTarget>()
 
             Atlas().apply {
                 install {
@@ -153,9 +167,17 @@ abstract class ApplyClassAccessTransforms : JavaLauncherTask() {
                     )
                     // End replace inheritance provider
 
-                    AtJarEntryTransformer(it, at)
+                    AtJarEntryTransformer(it, at, seen)
                 }
                 run(parameters.inputJar.path, parameters.outputJar.path)
+            }
+            val failures = (expected - seen)
+                .map { "Access transformer targeting $it did not apply as its target doesn't exist" }
+                .sorted()
+            val logFile = parameters.logFile.path
+            logFile.writeLines(failures)
+            if (failures.isNotEmpty() && parameters.validateATs.get()) {
+                throw GradleException("Applying class access transforms failed. Log file: $logFile")
             }
         }
     }
@@ -164,17 +186,42 @@ abstract class ApplyClassAccessTransforms : JavaLauncherTask() {
         val inputJar: RegularFileProperty
         val atFile: RegularFileProperty
         val outputJar: RegularFileProperty
+        val logFile: RegularFileProperty
+        val validateATs: Property<Boolean>
+    }
+}
+
+sealed interface AtTarget {
+    data class Class(val name: String) : AtTarget {
+        override fun toString() = "${name.replace('/', '.')} CLASS"
+    }
+
+    data class Field(val owner: String, val name: String) : AtTarget {
+        override fun toString() = "${owner.replace('/', '.')} FIELD $name"
+    }
+
+    data class Method(val owner: String, val signature: MethodSignature) : AtTarget {
+        override fun toString() = "${owner.replace('/', '.')} METHOD $signature"
+    }
+}
+
+private fun AccessTransformSet.targets(): Set<AtTarget> = classes.flatMapTo(HashSet()) { (name, cls) ->
+    buildList {
+        add(AtTarget.Class(name))
+        cls.fields.keys.mapTo(this) { AtTarget.Field(name, it) }
+        cls.methods.keys.mapTo(this) { AtTarget.Method(name, it) }
     }
 }
 
 class AtJarEntryTransformer(
     private val context: AtlasTransformerContext,
-    private val at: AccessTransformSet
+    private val at: AccessTransformSet,
+    private val seen: MutableSet<AtTarget>
 ) : JarEntryTransformer {
     override fun transform(entry: JarClassEntry): JarClassEntry {
         val reader = ClassReader(entry.contents)
         val writer = ClassWriter(reader, 0)
-        reader.accept(AccessTransformerVisitor(at, context.inheritanceProvider(), writer), 0)
+        reader.accept(AccessTransformerVisitor(at, context.inheritanceProvider(), writer, seen), 0)
         return JarClassEntry(entry.name, entry.time, writer.toByteArray())
     }
 }
@@ -182,9 +229,11 @@ class AtJarEntryTransformer(
 class AccessTransformerVisitor(
     private val at: AccessTransformSet,
     private val inheritanceProvider: InheritanceProvider,
-    writer: ClassWriter
+    writer: ClassWriter,
+    private val seen: MutableSet<AtTarget>
 ) : ClassVisitor(Opcodes.ASM9, writer) {
 
+    private lateinit var className: String
     private lateinit var classTransform: AccessTransformSet.Class
 
     override fun visit(
@@ -195,6 +244,8 @@ class AccessTransformerVisitor(
         superName: String?,
         interfaces: Array<out String>?
     ) {
+        className = name
+        seen += AtTarget.Class(name)
         classTransform = completedClassAt(name)
         super.visit(version, classTransform.get().apply(access), name, signature, superName, interfaces)
     }
@@ -205,7 +256,10 @@ class AccessTransformerVisitor(
         descriptor: String,
         signature: String?,
         value: Any?
-    ): FieldVisitor = super.visitField(classTransform.getField(name).apply(access), name, descriptor, signature, value)
+    ): FieldVisitor {
+        seen += AtTarget.Field(className, name)
+        return super.visitField(classTransform.getField(name).apply(access), name, descriptor, signature, value)
+    }
 
     override fun visitMethod(
         access: Int,
@@ -214,7 +268,9 @@ class AccessTransformerVisitor(
         signature: String?,
         exceptions: Array<out String>?
     ): MethodVisitor {
-        val newAccess = classTransform.getMethod(MethodSignature.of(name, descriptor)).apply(access)
+        val methodSignature = MethodSignature.of(name, descriptor)
+        seen += AtTarget.Method(className, methodSignature)
+        val newAccess = classTransform.getMethod(methodSignature).apply(access)
         return super.visitMethod(newAccess, name, descriptor, signature, exceptions)
     }
 

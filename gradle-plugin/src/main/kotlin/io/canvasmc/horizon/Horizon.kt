@@ -11,6 +11,7 @@ import io.canvasmc.horizon.util.constants.*
 import io.canvasmc.horizon.util.jij.configureJiJ
 import io.papermc.paperweight.userdev.PaperweightUserExtension
 import io.papermc.paperweight.userdev.internal.setup.UserdevSetupTask
+import io.papermc.paperweight.userdev.internal.util.genSources
 import org.gradle.api.Plugin
 import org.gradle.api.Project
 import org.gradle.api.tasks.Delete
@@ -85,6 +86,11 @@ abstract class Horizon : Plugin<Project> {
         userdevExt.injectServerJar.set(false) // dont add the server jar to the configurations as we override it
         userdevExt.injectServerJar.disallowChanges()
         val userdevTask = tasks.named<UserdevSetupTask>(Paperweight.USERDEV_SETUP_TASK_NAME)
+        // TODO: investigate this and open a paperweight issue (running the first setup with disabled source gen,
+        //  and then running again but with enabled, doesn't invalidate paperweight's inputs and thus the base jar doesn't contain source entries, when it should.
+        userdevTask.configure {
+            inputs.property("horizon_genSources", genSources) // workaround the above issue
+        }
 
         // these need to be in after evaluate for now
         afterEvaluate {
@@ -162,8 +168,16 @@ abstract class Horizon : Plugin<Project> {
         }
 
         val applyClassAccessTransforms = tasks.register<ApplyClassAccessTransforms>("applyClassAccessTransforms") {
-            inputJar.set(applySourceAccessTransforms.flatMap { it.sourceTransformedMappedServerJar })
+            inputJar.set(
+                // skip source ATs when no sources are present (e.g. CI)
+                if (genSources) {
+                    applySourceAccessTransforms.flatMap { it.sourceTransformedMappedServerJar }
+                } else {
+                    userdevTask.flatMap { it.mappedServerJar }
+                }
+            )
             outputJar.set(layout.cache.resolve(horizonTaskOutput("transformedMappedServerJar", "jar")))
+            validateATs.set(ext.validateATs)
             atFile.set(mergeAccessTransformers.flatMap { it.outputFile })
         }
 
