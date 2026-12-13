@@ -14,10 +14,28 @@ import org.jspecify.annotations.NullMarked;
 @NullMarked
 public enum MinecraftVersion {
     /**
-     * <a href="https://minecraft.wiki/w/Fourth_Drop_2026">Fourth Drop of 2026</a> drop
-     *
-     * @apiNote This is the active upcoming drop for Minecraft
+     * First hotfix update for {@link io.canvasmc.horizon.util.MinecraftVersion#V26_4}
      */
+    V26_4_1_RC1("26.4.1-rc-1", "26.4.1 Release Candidate 1", 25, VersionType.RELEASE_CANDIDATE),
+
+    /**
+     * <a href="https://minecraft.wiki/w/Deep_Freeze">Deep Freeze</a> drop
+     */
+    V26_4("26.4", "26.4", 25, VersionType.STABLE),
+    V26_4_RC2("26.4-rc-2", "26.4 Release Candidate 2", 25, VersionType.RELEASE_CANDIDATE),
+    V26_4_RC1("26.4-rc-1", "26.4 Release Candidate 1", 25, VersionType.RELEASE_CANDIDATE),
+    V26_4_PR3("26.4-pre-3", "26.4 Pre-Release 3", 25, VersionType.PRE_RELEASE),
+    V26_4_PR2("26.4-pre-2", "26.4 Pre-Release 2", 25, VersionType.PRE_RELEASE),
+    V26_4_PR1("26.4-pre-1", "26.4 Pre-Release 1", 25, VersionType.PRE_RELEASE),
+    V26_4_SNAPSHOT_10("26.4-snapshot-10", "26.4 Snapshot 10", 25, VersionType.SNAPSHOT),
+    V26_4_SNAPSHOT_9("26.4-snapshot-9", "26.4 Snapshot 9", 25, VersionType.SNAPSHOT),
+    V26_4_SNAPSHOT_8("26.4-snapshot-8", "26.4 Snapshot 8", 25, VersionType.SNAPSHOT),
+    V26_4_SNAPSHOT_7("26.4-snapshot-7", "26.4 Snapshot 7", 25, VersionType.SNAPSHOT),
+    V26_4_SNAPSHOT_6("26.4-snapshot-6", "26.4 Snapshot 6", 25, VersionType.SNAPSHOT),
+    V26_4_SNAPSHOT_5("26.4-snapshot-5", "26.4 Snapshot 5", 25, VersionType.SNAPSHOT),
+    V26_4_SNAPSHOT_4("26.4-snapshot-4", "26.4 Snapshot 4", 25, VersionType.SNAPSHOT),
+    V26_4_SNAPSHOT_3("26.4-snapshot-3", "26.4 Snapshot 3", 25, VersionType.SNAPSHOT),
+    V26_4_SNAPSHOT_2("26.4-snapshot-2", "26.4 Snapshot 2", 25, VersionType.SNAPSHOT),
     V26_4_SNAPSHOT_1("26.4-snapshot-1", "26.4 Snapshot 1", 25, VersionType.SNAPSHOT),
 
     /**

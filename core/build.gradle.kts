@@ -10,6 +10,7 @@ extra.set("mainClass", "io.canvasmc.horizon.HorizonLoader")
 extra.set("instrumentation", "io.canvasmc.horizon.instrument.JavaInstrumentationImpl")
 
 val paperMavenPublicUrl = "https://repo.papermc.io/repository/maven-public/"
+val canvasMavenPublicUrl = "https://maven.canvasmc.io/public"
 
 repositories {
     mavenCentral()
@@ -18,8 +19,8 @@ repositories {
         url = uri(paperMavenPublicUrl)
     }
     maven {
-        name = "canvasReleases"
-        url = uri("https://maven.canvasmc.io/releases")
+        name = "Canvas"
+        url = uri(canvasMavenPublicUrl)
     }
 }
 
@@ -50,8 +51,6 @@ dependencies {
 }
 
 horizon {
-    // needed for CI
-    validateATs = false
     accessTransformerFiles = files("src/main/resources/internal.at")
 }
 

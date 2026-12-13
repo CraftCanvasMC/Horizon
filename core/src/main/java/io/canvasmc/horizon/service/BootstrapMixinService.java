@@ -200,6 +200,7 @@ public class BootstrapMixinService implements IMixinService, IClassProvider, ICl
     }
 
     @Override
+    @Deprecated
     public @NonNull URL[] getClassPath() {
         return new URL[0];
     }

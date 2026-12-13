@@ -5,10 +5,6 @@ plugins {
     alias(libs.plugins.run.paper) apply false
 }
 
-tasks.wrapper {
-    distributionType = Wrapper.DistributionType.ALL
-}
-
 // utilities for accessing the plugin project
 tasks.register("buildPlugin") {
     dependsOn(gradle.includedBuild("gradle-plugin").task(":build"))
@@ -31,7 +27,7 @@ tasks.register("publishPluginLocally") {
 }
 
 tasks.register("formatPlugin") {
-    dependsOn(gradle.includedBuild("gradle-plugin").task(":format"))
+    dependsOn(gradle.includedBuild("gradle-plugin").task(":spotlessApply"))
 }
 
 tasks.register("printPluginVersion") {

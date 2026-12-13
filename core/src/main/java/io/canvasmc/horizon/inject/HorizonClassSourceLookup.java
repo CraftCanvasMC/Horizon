@@ -44,8 +44,8 @@ public class HorizonClassSourceLookup extends ClassSourceLookup.ByCodeSource {
     }
 
     @Override
-    public String identifyFile(Path path) {
-        String id = this.pathToModMap.get(path.toAbsolutePath().normalize().toString());
+    public String identify(Path path) {
+        String id = this.pathToModMap.get(path.toString());
         if (id != null) {
             return id;
         }
@@ -54,7 +54,12 @@ public class HorizonClassSourceLookup extends ClassSourceLookup.ByCodeSource {
             return null;
         }
 
-        return super.identifyFileName(this.modsDirectory.relativize(path).toString());
+        return formatFileName(this.modsDirectory.relativize(path).toString());
+    }
+
+    @Override
+    public boolean supportsIdentifyingMethodCalls() {
+        return true;
     }
 
     @Override
