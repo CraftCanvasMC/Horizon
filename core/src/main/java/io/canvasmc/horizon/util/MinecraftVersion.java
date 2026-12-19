@@ -13,9 +13,11 @@ import org.jspecify.annotations.NullMarked;
  */
 @NullMarked
 public enum MinecraftVersion {
+
     /**
      * First hotfix update for {@link io.canvasmc.horizon.util.MinecraftVersion#V26_4}
      */
+    V26_4_1("26.4.1", "26.4.1", 25, VersionType.STABLE),
     V26_4_1_RC1("26.4.1-rc-1", "26.4.1 Release Candidate 1", 25, VersionType.RELEASE_CANDIDATE),
 
     /**
